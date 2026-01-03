@@ -2,454 +2,484 @@ import { useState, useEffect } from 'react';
 
 function App() {
     // State
-    const [keyword, setKeyword] = useState('');
-    const [location, setLocation] = useState('United States');
-    const [platforms, setPlatforms] = useState({ linkedin: true, indeed: false });
-    const [frequency, setFrequency] = useState('daily');
-    const [schedule, setSchedule] = useState(null);
-    const [jobs, setJobs] = useState([]);
-    const [stats, setStats] = useState(null);
+    const [platform, setPlatform] = useState('linkedin');
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState(null);
-    const [activeTab, setActiveTab] = useState('search');
-    const [postedWithinValue, setPostedWithinValue] = useState(24);
-    const [postedWithinUnit, setPostedWithinUnit] = useState('hours');
+    const [results, setResults] = useState({ linkedin: [], twitter: [] });
+    const [stats, setStats] = useState(null);
+    const [resultFilter, setResultFilter] = useState('all');
 
-    // Load initial data
+    // LinkedIn form state
+    const [linkedinKeyword, setLinkedinKeyword] = useState('');
+    const [linkedinLocation, setLinkedinLocation] = useState('United States');
+    const [linkedinTimeValue, setLinkedinTimeValue] = useState(24);
+    const [linkedinTimeUnit, setLinkedinTimeUnit] = useState('hours');
+
+    // Twitter form state
+    const [twitterTerms, setTwitterTerms] = useState([]);
+    const [twitterTermInput, setTwitterTermInput] = useState('');
+    const [twitterHandles, setTwitterHandles] = useState([]);
+    const [twitterHandleInput, setTwitterHandleInput] = useState('');
+    const [twitterMaxItems, setTwitterMaxItems] = useState(100);
+    const [twitterSort, setTwitterSort] = useState('Latest');
+    const [twitterLanguage, setTwitterLanguage] = useState('en');
+    const [twitterVerifiedOnly, setTwitterVerifiedOnly] = useState(false);
+    const [twitterMinRetweets, setTwitterMinRetweets] = useState(0);
+    const [twitterMinLikes, setTwitterMinLikes] = useState(0);
+
+    // Load data on mount
     useEffect(() => {
-        fetchJobs();
+        fetchData();
         fetchStats();
-        fetchSchedule();
     }, []);
 
-    // Fetch jobs
-    const fetchJobs = async () => {
+    const fetchData = async () => {
         try {
-            const res = await fetch('/api/jobs');
-            const data = await res.json();
-            if (data.success) setJobs(data.jobs);
+            const [linkedinRes, twitterRes] = await Promise.all([
+                fetch('/api/data/linkedin'),
+                fetch('/api/data/twitter')
+            ]);
+            const linkedin = await linkedinRes.json();
+            const twitter = await twitterRes.json();
+            setResults({
+                linkedin: linkedin.data || [],
+                twitter: twitter.data || []
+            });
         } catch (err) {
-            console.error('Error fetching jobs:', err);
+            console.error('Fetch error:', err);
         }
     };
 
-    // Fetch stats
     const fetchStats = async () => {
         try {
             const res = await fetch('/api/stats');
             const data = await res.json();
             if (data.success) setStats(data.stats);
         } catch (err) {
-            console.error('Error fetching stats:', err);
+            console.error('Stats error:', err);
         }
     };
 
-    // Fetch schedule
-    const fetchSchedule = async () => {
-        try {
-            const res = await fetch('/api/schedule');
-            const data = await res.json();
-            if (data.success) setSchedule(data.schedule);
-        } catch (err) {
-            console.error('Error fetching schedule:', err);
-        }
-    };
-
-    // Show message
     const showMessage = (text, type = 'info') => {
         setMessage({ text, type });
-        setTimeout(() => setMessage(null), 5000);
+        setTimeout(() => setMessage(null), 4000);
     };
 
-    // Handle search
-    const handleSearch = async (e) => {
+    // LinkedIn search
+    const handleLinkedInSearch = async (e) => {
         e.preventDefault();
-        if (!keyword.trim()) {
-            showMessage('Please enter a job keyword', 'error');
-            return;
-        }
-
-        const selectedPlatforms = Object.entries(platforms)
-            .filter(([_, v]) => v)
-            .map(([k]) => k);
-
-        if (selectedPlatforms.length === 0) {
-            showMessage('Please select at least one platform', 'error');
+        if (!linkedinKeyword.trim()) {
+            showMessage('Please enter a keyword', 'error');
             return;
         }
 
         setLoading(true);
         try {
-            const res = await fetch('/api/search', {
+            const res = await fetch('/api/scrape/linkedin', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    keyword,
-                    platforms: selectedPlatforms,
-                    location,
-                    postedWithin: { value: parseInt(postedWithinValue), unit: postedWithinUnit }
+                    keyword: linkedinKeyword,
+                    location: linkedinLocation,
+                    postedWithin: { value: parseInt(linkedinTimeValue), unit: linkedinTimeUnit }
                 }),
             });
             const data = await res.json();
 
             if (data.success) {
-                showMessage(`Found ${data.newJobs} new jobs! (${data.duplicatesFiltered} duplicates filtered)`, 'success');
-                fetchJobs();
+                showMessage(`Found ${data.newItems} new jobs!`, 'success');
+                fetchData();
                 fetchStats();
             } else {
                 showMessage(data.error || 'Search failed', 'error');
             }
         } catch (err) {
-            showMessage('Network error. Is the server running?', 'error');
+            showMessage('Network error', 'error');
         } finally {
             setLoading(false);
         }
     };
 
-    // Handle schedule
-    const handleSetSchedule = async () => {
-        if (!keyword.trim()) {
-            showMessage('Please enter a job keyword first', 'error');
+    // Twitter search
+    const handleTwitterSearch = async (e) => {
+        e.preventDefault();
+
+        // Include any typed input that hasn't been added yet
+        const allTerms = [...twitterTerms];
+        const allHandles = [...twitterHandles];
+
+        if (twitterTermInput.trim()) {
+            allTerms.push(twitterTermInput.trim());
+        }
+        if (twitterHandleInput.trim()) {
+            allHandles.push(twitterHandleInput.trim().replace('@', ''));
+        }
+
+        if (allTerms.length === 0 && allHandles.length === 0) {
+            showMessage('Add search terms or handles', 'error');
             return;
         }
 
-        const selectedPlatforms = Object.entries(platforms)
-            .filter(([_, v]) => v)
-            .map(([k]) => k);
+        // Clear inputs after using them
+        setTwitterTermInput('');
+        setTwitterHandleInput('');
 
+        setLoading(true);
         try {
-            const res = await fetch('/api/schedule', {
+            const res = await fetch('/api/scrape/twitter', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    keyword,
-                    platforms: selectedPlatforms,
-                    location,
-                    frequency
+                    searchTerms: allTerms,
+                    handles: allHandles,
+                    maxItems: parseInt(twitterMaxItems),
+                    sort: twitterSort,
+                    language: twitterLanguage,
+                    verifiedOnly: twitterVerifiedOnly,
+                    minRetweets: parseInt(twitterMinRetweets),
+                    minLikes: parseInt(twitterMinLikes),
                 }),
             });
             const data = await res.json();
 
             if (data.success) {
-                showMessage('Schedule set successfully!', 'success');
-                setSchedule(data.schedule);
+                showMessage(`Found ${data.totalFound} tweets!`, 'success');
+                fetchData();
+                fetchStats();
             } else {
-                showMessage(data.error || 'Failed to set schedule', 'error');
+                showMessage(data.error || 'Search failed', 'error');
             }
         } catch (err) {
             showMessage('Network error', 'error');
+        } finally {
+            setLoading(false);
         }
     };
 
-    // Stop schedule
-    const handleStopSchedule = async () => {
-        try {
-            await fetch('/api/schedule/stop', { method: 'POST' });
-            showMessage('Schedule stopped', 'info');
-            fetchSchedule();
-        } catch (err) {
-            showMessage('Error stopping schedule', 'error');
+    // Tag input handlers
+    const addTwitterTerm = (e) => {
+        if (e.key === 'Enter' && twitterTermInput.trim()) {
+            e.preventDefault();
+            setTwitterTerms([...twitterTerms, twitterTermInput.trim()]);
+            setTwitterTermInput('');
         }
     };
 
-    // Reset tracking
-    const handleResetTracking = async () => {
-        if (!confirm('This will reset job tracking. Next search will treat all jobs as new. Continue?')) return;
-
-        try {
-            const res = await fetch('/api/jobs/reset-tracking', { method: 'POST' });
-            const data = await res.json();
-            showMessage(data.message, 'success');
-            fetchStats();
-        } catch (err) {
-            showMessage('Error resetting tracking', 'error');
+    const addTwitterHandle = (e) => {
+        if (e.key === 'Enter' && twitterHandleInput.trim()) {
+            e.preventDefault();
+            const handle = twitterHandleInput.trim().replace('@', '');
+            setTwitterHandles([...twitterHandles, handle]);
+            setTwitterHandleInput('');
         }
+    };
+
+    // Get filtered results
+    const getFilteredResults = () => {
+        let items = [];
+
+        if (resultFilter === 'all' || resultFilter === 'linkedin') {
+            items = [...items, ...results.linkedin.map(r => ({ ...r, platform: 'linkedin' }))];
+        }
+        if (resultFilter === 'all' || resultFilter === 'twitter') {
+            items = [...items, ...results.twitter.map(r => ({ ...r, platform: 'twitter' }))];
+        }
+
+        return items.slice(0, 100);
     };
 
     return (
         <div className="app">
             {/* Header */}
             <header className="header">
-                <h1>🎯 Job Scraper</h1>
-                <p>Find your next opportunity with automated job hunting</p>
+                <div className="logo">
+                    <div className="logo-icon">🔍</div>
+                    <div className="logo-text">
+                        <h1>Multi-Scraper</h1>
+                        <p>LinkedIn & Twitter Data Collection</p>
+                    </div>
+                </div>
+
+                <div className="platform-tabs">
+                    <button
+                        className={`platform-tab linkedin ${platform === 'linkedin' ? 'active' : ''}`}
+                        onClick={() => setPlatform('linkedin')}
+                    >
+                        <span className="tab-icon">💼</span>
+                        LinkedIn
+                    </button>
+                    <button
+                        className={`platform-tab twitter ${platform === 'twitter' ? 'active' : ''}`}
+                        onClick={() => setPlatform('twitter')}
+                    >
+                        <span className="tab-icon">𝕏</span>
+                        Twitter
+                    </button>
+                </div>
             </header>
 
-            {/* Message */}
+            {/* Stats */}
+            <div className="stats-grid">
+                <div className="stat-card">
+                    <div className="stat-value">{stats?.total || 0}</div>
+                    <div className="stat-label">Total Items</div>
+                </div>
+                <div className="stat-card">
+                    <div className="stat-value">{stats?.linkedin?.count || 0}</div>
+                    <div className="stat-label">LinkedIn Jobs</div>
+                </div>
+                <div className="stat-card">
+                    <div className="stat-value">{stats?.twitter?.count || 0}</div>
+                    <div className="stat-label">Twitter Posts</div>
+                </div>
+                <div className="stat-card">
+                    <div className="stat-value">{stats?.seenJobsCount || 0}</div>
+                    <div className="stat-label">Tracked</div>
+                </div>
+            </div>
+
+            {/* Main Grid */}
+            <div className="main-grid">
+                {/* Form Card */}
+                <div className="card">
+                    {platform === 'linkedin' ? (
+                        <>
+                            <div className="card-header">
+                                <div>
+                                    <div className="card-title">💼 LinkedIn Jobs</div>
+                                    <div className="card-subtitle">Search job postings</div>
+                                </div>
+                            </div>
+                            <form onSubmit={handleLinkedInSearch}>
+                                <div className="form-group">
+                                    <label className="form-label">Job Keyword</label>
+                                    <input
+                                        type="text"
+                                        className="input"
+                                        placeholder="e.g. Software Engineer, Data Analyst"
+                                        value={linkedinKeyword}
+                                        onChange={(e) => setLinkedinKeyword(e.target.value)}
+                                    />
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label">Location</label>
+                                    <input
+                                        type="text"
+                                        className="input"
+                                        placeholder="e.g. Remote, New York"
+                                        value={linkedinLocation}
+                                        onChange={(e) => setLinkedinLocation(e.target.value)}
+                                    />
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label">Posted Within</label>
+                                    <div className="input-row">
+                                        <div className="form-group" style={{ marginBottom: 0 }}>
+                                            <input
+                                                type="number"
+                                                className="input"
+                                                min="1"
+                                                value={linkedinTimeValue}
+                                                onChange={(e) => setLinkedinTimeValue(e.target.value)}
+                                            />
+                                        </div>
+                                        <div className="form-group" style={{ marginBottom: 0 }}>
+                                            <select
+                                                className="select"
+                                                value={linkedinTimeUnit}
+                                                onChange={(e) => setLinkedinTimeUnit(e.target.value)}
+                                            >
+                                                <option value="hours">Hours</option>
+                                                <option value="days">Days</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                                <button type="submit" className="btn btn-primary btn-linkedin" disabled={loading}>
+                                    {loading ? <><span className="spinner"></span> Searching...</> : '🚀 Search LinkedIn'}
+                                </button>
+                            </form>
+                        </>
+                    ) : (
+                        <>
+                            <div className="card-header">
+                                <div>
+                                    <div className="card-title">𝕏 Twitter / X</div>
+                                    <div className="card-subtitle">Search tweets & profiles</div>
+                                </div>
+                            </div>
+                            <form onSubmit={handleTwitterSearch}>
+                                <div className="form-group">
+                                    <label className="form-label">Search Terms (press Enter to add)</label>
+                                    <div className="tags-input">
+                                        {twitterTerms.map((term, i) => (
+                                            <span key={i} className="tag">
+                                                {term}
+                                                <span className="tag-remove" onClick={() => setTwitterTerms(twitterTerms.filter((_, idx) => idx !== i))}>×</span>
+                                            </span>
+                                        ))}
+                                        <input
+                                            type="text"
+                                            placeholder="Type and press Enter..."
+                                            value={twitterTermInput}
+                                            onChange={(e) => setTwitterTermInput(e.target.value)}
+                                            onKeyDown={addTwitterTerm}
+                                        />
+                                    </div>
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label">Handles (press Enter to add)</label>
+                                    <div className="tags-input">
+                                        {twitterHandles.map((handle, i) => (
+                                            <span key={i} className="tag">
+                                                @{handle}
+                                                <span className="tag-remove" onClick={() => setTwitterHandles(twitterHandles.filter((_, idx) => idx !== i))}>×</span>
+                                            </span>
+                                        ))}
+                                        <input
+                                            type="text"
+                                            placeholder="@username..."
+                                            value={twitterHandleInput}
+                                            onChange={(e) => setTwitterHandleInput(e.target.value)}
+                                            onKeyDown={addTwitterHandle}
+                                        />
+                                    </div>
+                                </div>
+                                <div className="input-row">
+                                    <div className="form-group">
+                                        <label className="form-label">Max Items</label>
+                                        <input
+                                            type="number"
+                                            className="input"
+                                            value={twitterMaxItems}
+                                            onChange={(e) => setTwitterMaxItems(e.target.value)}
+                                        />
+                                    </div>
+                                    <div className="form-group">
+                                        <label className="form-label">Sort</label>
+                                        <select className="select" value={twitterSort} onChange={(e) => setTwitterSort(e.target.value)}>
+                                            <option value="Latest">Latest</option>
+                                            <option value="Top">Top</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div className="input-row">
+                                    <div className="form-group">
+                                        <label className="form-label">Min Retweets</label>
+                                        <input
+                                            type="number"
+                                            className="input"
+                                            value={twitterMinRetweets}
+                                            onChange={(e) => setTwitterMinRetweets(e.target.value)}
+                                        />
+                                    </div>
+                                    <div className="form-group">
+                                        <label className="form-label">Min Likes</label>
+                                        <input
+                                            type="number"
+                                            className="input"
+                                            value={twitterMinLikes}
+                                            onChange={(e) => setTwitterMinLikes(e.target.value)}
+                                        />
+                                    </div>
+                                </div>
+                                <div className="form-group">
+                                    <div className="checkbox-row">
+                                        <label className="checkbox-label">
+                                            <input
+                                                type="checkbox"
+                                                checked={twitterVerifiedOnly}
+                                                onChange={(e) => setTwitterVerifiedOnly(e.target.checked)}
+                                            />
+                                            Verified users only
+                                        </label>
+                                    </div>
+                                </div>
+                                <button type="submit" className="btn btn-primary btn-twitter" disabled={loading}>
+                                    {loading ? <><span className="spinner"></span> Searching...</> : '🚀 Search Twitter'}
+                                </button>
+                            </form>
+                        </>
+                    )}
+                </div>
+
+                {/* Results */}
+                <div className="card results-section">
+                    <div className="results-header">
+                        <div className="card-title">Results</div>
+                        <div className="results-filters">
+                            <button
+                                className={`filter-btn ${resultFilter === 'all' ? 'active' : ''}`}
+                                onClick={() => setResultFilter('all')}
+                            >
+                                All
+                            </button>
+                            <button
+                                className={`filter-btn ${resultFilter === 'linkedin' ? 'active' : ''}`}
+                                onClick={() => setResultFilter('linkedin')}
+                            >
+                                💼 LinkedIn
+                            </button>
+                            <button
+                                className={`filter-btn ${resultFilter === 'twitter' ? 'active' : ''}`}
+                                onClick={() => setResultFilter('twitter')}
+                            >
+                                𝕏 Twitter
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="results-list">
+                        {getFilteredResults().length === 0 ? (
+                            <div className="empty-state">
+                                <div className="empty-icon">📭</div>
+                                <div className="empty-title">No results yet</div>
+                                <div className="empty-text">Start a search to see results here</div>
+                            </div>
+                        ) : (
+                            getFilteredResults().map((item, idx) => (
+                                <div key={idx} className="result-item">
+                                    <div className={`result-icon ${item.platform}`}>
+                                        {item.platform === 'linkedin' ? '💼' : '𝕏'}
+                                    </div>
+                                    <div className="result-content">
+                                        {item.platform === 'linkedin' ? (
+                                            <>
+                                                <div className="result-title">{item.jobtitle || item.title || 'Job Title'}</div>
+                                                <div className="result-meta">
+                                                    <span>{item.company || 'Company'}</span>
+                                                    <span>•</span>
+                                                    <span>{item.location || 'Location'}</span>
+                                                    {item.postedat && <><span>•</span><span>{item.postedat}</span></>}
+                                                </div>
+                                                {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer" className="result-link">View Job →</a>}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <div className="result-title">{item.author || item.authorname || '@user'}</div>
+                                                <div className="result-text">{item.tweet || item.text || ''}</div>
+                                                <div className="result-stats">
+                                                    <span>🔁 {item.retweets || item.retweetcount || 0}</span>
+                                                    <span>❤️ {item.likes || item.likecount || 0}</span>
+                                                    <span>💬 {item.replies || item.replycount || 0}</span>
+                                                </div>
+                                                {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer" className="result-link">View Tweet →</a>}
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                </div>
+            </div>
+
+            {/* Toast */}
             {message && (
-                <div className={`message ${message.type}`}>
-                    {message.type === 'success' && '✅'}
-                    {message.type === 'error' && '❌'}
-                    {message.type === 'info' && 'ℹ️'}
+                <div className={`toast ${message.type}`}>
                     {message.text}
                 </div>
             )}
-
-            {/* Stats */}
-            {stats && (
-                <div className="stats-grid">
-                    <div className="stat-card">
-                        <div className="stat-value">{stats.totalJobs}</div>
-                        <div className="stat-label">Total Jobs</div>
-                    </div>
-                    <div className="stat-card">
-                        <div className="stat-value">{stats.seenJobsCount || 0}</div>
-                        <div className="stat-label">Tracked (Dedup)</div>
-                    </div>
-                    <div className="stat-card">
-                        <div className="stat-value">{stats.bySource?.LinkedIn || 0}</div>
-                        <div className="stat-label">From LinkedIn</div>
-                    </div>
-                    <div className="stat-card">
-                        <div className="stat-value">{stats.bySource?.Indeed || 0}</div>
-                        <div className="stat-label">From Indeed</div>
-                    </div>
-                </div>
-            )}
-
-            {/* Tabs */}
-            <div className="btn-group" style={{ marginBottom: '24px' }}>
-                <button
-                    className={`btn ${activeTab === 'search' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setActiveTab('search')}
-                >
-                    🔍 Search & Schedule
-                </button>
-                <button
-                    className={`btn ${activeTab === 'jobs' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setActiveTab('jobs')}
-                >
-                    📋 All Jobs ({jobs.length})
-                </button>
-            </div>
-
-            {/* Search Tab */}
-            {activeTab === 'search' && (
-                <div className="grid-2">
-                    {/* Search Card */}
-                    <div className="card">
-                        <h2 className="card-title">🔍 Job Search</h2>
-
-                        <form onSubmit={handleSearch}>
-                            <div className="form-group">
-                                <label>Job Role / Keyword</label>
-                                <input
-                                    type="text"
-                                    className="input"
-                                    placeholder="e.g. Software Engineer, Product Manager..."
-                                    value={keyword}
-                                    onChange={(e) => setKeyword(e.target.value)}
-                                />
-                            </div>
-
-                            <div className="form-group">
-                                <label>Location</label>
-                                <input
-                                    type="text"
-                                    className="input"
-                                    placeholder="e.g. United States, Remote..."
-                                    value={location}
-                                    onChange={(e) => setLocation(e.target.value)}
-                                />
-                            </div>
-
-                            <div className="form-group">
-                                <label>Platforms</label>
-                                <div className="checkbox-group">
-                                    <label className="checkbox-label">
-                                        <input
-                                            type="checkbox"
-                                            checked={platforms.linkedin}
-                                            onChange={(e) => setPlatforms({ ...platforms, linkedin: e.target.checked })}
-                                        />
-                                        <span className="checkbox-custom"></span>
-                                        <span style={{ color: '#0077b5' }}>LinkedIn</span>
-                                    </label>
-                                    <label className="checkbox-label">
-                                        <input
-                                            type="checkbox"
-                                            checked={platforms.indeed}
-                                            onChange={(e) => setPlatforms({ ...platforms, indeed: e.target.checked })}
-                                        />
-                                        <span className="checkbox-custom"></span>
-                                        <span style={{ color: '#2557a7' }}>Indeed</span>
-                                    </label>
-                                </div>
-                            </div>
-
-                            <div className="form-group">
-                                <label>Posted Within</label>
-                                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                                    <input
-                                        type="number"
-                                        className="input"
-                                        style={{ width: '100px' }}
-                                        min="1"
-                                        value={postedWithinValue}
-                                        onChange={(e) => setPostedWithinValue(e.target.value)}
-                                    />
-                                    <select
-                                        className="select"
-                                        style={{ width: '120px' }}
-                                        value={postedWithinUnit}
-                                        onChange={(e) => setPostedWithinUnit(e.target.value)}
-                                    >
-                                        <option value="hours">Hours</option>
-                                        <option value="days">Days</option>
-                                    </select>
-                                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>ago</span>
-                                </div>
-                            </div>
-
-                            <button type="submit" className="btn btn-primary" disabled={loading}>
-                                {loading ? (
-                                    <>
-                                        <span className="spinner"></span>
-                                        Searching...
-                                    </>
-                                ) : (
-                                    '🚀 Search Now'
-                                )}
-                            </button>
-                        </form>
-                    </div>
-
-                    {/* Schedule Card */}
-                    <div className="card">
-                        <h2 className="card-title">📅 Schedule Automation</h2>
-
-                        {schedule?.isActive ? (
-                            <div style={{ marginBottom: '20px' }}>
-                                <div className="status active">
-                                    <span className="status-dot"></span>
-                                    Schedule Active
-                                </div>
-                                <p style={{ marginTop: '12px', color: 'var(--text-secondary)' }}>
-                                    Searching for "<strong>{schedule.keyword}</strong>" {schedule.frequency}
-                                </p>
-                                {schedule.lastRun && (
-                                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
-                                        Last run: {new Date(schedule.lastRun).toLocaleString()} ({schedule.lastJobCount} new jobs)
-                                    </p>
-                                )}
-                            </div>
-                        ) : (
-                            <div style={{ marginBottom: '20px' }}>
-                                <div className="status inactive">
-                                    No Active Schedule
-                                </div>
-                            </div>
-                        )}
-
-                        <div className="form-group">
-                            <label>Frequency</label>
-                            <select
-                                className="select"
-                                value={frequency}
-                                onChange={(e) => setFrequency(e.target.value)}
-                            >
-                                <option value="every-6h">Every 6 hours</option>
-                                <option value="every-12h">Every 12 hours</option>
-                                <option value="daily">Daily (9 AM)</option>
-                                <option value="weekly">Weekly (Monday 9 AM)</option>
-                            </select>
-                        </div>
-
-                        <div className="btn-group">
-                            <button className="btn btn-primary" onClick={handleSetSchedule}>
-                                ⏰ Set Schedule
-                            </button>
-                            {schedule?.isActive && (
-                                <button className="btn btn-danger" onClick={handleStopSchedule}>
-                                    ⏹️ Stop
-                                </button>
-                            )}
-                        </div>
-
-                        <hr style={{ margin: '24px 0', border: 'none', borderTop: '1px solid var(--border-color)' }} />
-
-                        <h3 style={{ fontSize: '1rem', marginBottom: '12px', color: 'var(--text-secondary)' }}>
-                            🔧 Maintenance
-                        </h3>
-                        <button className="btn btn-secondary" onClick={handleResetTracking}>
-                            🔄 Reset Job Tracking
-                        </button>
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
-                            Clears deduplication cache. All jobs will be treated as new.
-                        </p>
-                    </div>
-                </div>
-            )}
-
-            {/* Jobs Tab */}
-            {activeTab === 'jobs' && (
-                <div className="card">
-                    <h2 className="card-title">📋 All Scraped Jobs</h2>
-
-                    {jobs.length === 0 ? (
-                        <div className="empty-state">
-                            <div className="empty-state-icon">📭</div>
-                            <p>No jobs scraped yet. Start a search to find jobs!</p>
-                        </div>
-                    ) : (
-                        <div className="jobs-table-container">
-                            <table className="jobs-table">
-                                <thead>
-                                    <tr>
-                                        <th>Date</th>
-                                        <th>Title</th>
-                                        <th>Company</th>
-                                        <th>Location</th>
-                                        <th>Salary</th>
-                                        <th>Source</th>
-                                        <th>Keyword</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {jobs.map((job, index) => (
-                                        <tr key={index}>
-                                            <td style={{ whiteSpace: 'nowrap', fontSize: '0.85rem' }}>
-                                                {job.dateFound}
-                                            </td>
-                                            <td>
-                                                <a
-                                                    href={job.url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="job-title-link"
-                                                >
-                                                    {job.title}
-                                                </a>
-                                            </td>
-                                            <td>{job.company}</td>
-                                            <td>{job.location}</td>
-                                            <td>{job.salary}</td>
-                                            <td>
-                                                <span className={`source-badge ${job.source?.toLowerCase()}`}>
-                                                    {job.source}
-                                                </span>
-                                            </td>
-                                            <td style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                                                {job.keyword}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* Footer */}
-            <footer style={{
-                textAlign: 'center',
-                marginTop: '48px',
-                padding: '24px',
-                color: 'var(--text-secondary)',
-                fontSize: '0.85rem'
-            }}>
-                <p>Job Scraper • Powered by Apify • Data saved to <code>data/jobs.xlsx</code></p>
-            </footer>
         </div>
     );
 }
