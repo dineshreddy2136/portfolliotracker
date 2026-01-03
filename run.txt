@@ -1,0 +1,48 @@
+========================================
+  JOB SCRAPER - Quick Start Guide
+========================================
+
+1. FIRST TIME SETUP
+-------------------
+   # Install dependencies (one-time only)
+   npm install
+   cd client && npm install && npm run build && cd ..
+
+   # Create .env from example
+   cp .env.example .env
+
+   # Edit .env and add your Apify token:
+   APIFY_API_TOKEN=your_token_here
+
+
+2. RUN THE APP
+--------------
+   node server.js
+
+   Then open: http://localhost:3000
+
+
+3. API ENDPOINTS
+----------------
+   POST /api/search     - Search for jobs
+   GET  /api/jobs       - Get all saved jobs
+   GET  /api/stats      - Get statistics
+   POST /api/schedule   - Set automation schedule
+   GET  /api/schedule   - Get current schedule
+
+
+4. DATA FILES
+-------------
+   data/jobs.xlsx       - All scraped jobs (Excel)
+   data/seen_jobs.json  - Deduplication tracking
+   data/schedule.json   - Schedule configuration
+
+
+5. COST INFO
+------------
+   Actor: cheap_scraper/linkedin-job-scraper
+   Price: $0.35 per 1,000 results
+   Minimum: 150 jobs per search
+
+
+========================================
